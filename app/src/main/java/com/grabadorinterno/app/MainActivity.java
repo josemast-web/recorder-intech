@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -51,8 +52,38 @@ public final class MainActivity extends ProtectedActivity {
     private static final int STOP_COLOR = 0xffffadac;
     private static final int RECORD_PERMISSION = 21;
     private static final int SELECT_CALL = 23;
+    private static final int EXPORT_AUDIO = 24, IMPORT_AUDIO = 25;
+    private Button copies;
+    private Runnable afterUnlock;
+    private boolean transferring;
     private boolean callMic = true;
     private Button privacy;
+    private boolean checkingPending;
+
+    @Override protected void onUnlocked() {
+        if (afterUnlock != null) {
+            Runnable pending = afterUnlock;
+            afterUnlock = null;
+            pending.run();
+        }
+        if (checkingPending) return;
+        checkingPending = true;
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            CaptureStore.Recovery result = CaptureStore.recover(app);
+            handler.post(() -> {
+                checkingPending = false;
+                if (!unlocked()) return;
+                if (result.recovered() > 0) loadLibrary();
+                if (result.recovered() + result.pending() > 0) {
+                    Toast.makeText(this, "Grabaciones recuperadas: " + result.recovered()
+                            + ". Pendientes: " + result.pending()
+                            + (result.pending() == 0 ? "" : ". Revisa el espacio y vuelve a abrir la app."),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "recuperar-audio").start();
+    }
     private enum Mode {
         MEETING("Reunión presencial"), CALL("WhatsApp");
         final String label;
@@ -66,7 +97,6 @@ public final class MainActivity extends ProtectedActivity {
     private Button engine;
     private Button test;
     private boolean pendingTest;
-    private static long lastAutoAttempt = -120_000;
     private static final String DISCONNECTED = "Micrófono desconectado. Elige otra entrada.";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -266,7 +296,7 @@ public final class MainActivity extends ProtectedActivity {
         callPanel.setBackground(shape(SURFACE, 22, BORDER));
         callPanel.setPadding(dp(16), dp(16), dp(16), dp(16));
         add(callPanel, text("Módulo de WhatsApp", 17, TEXT, true), 0);
-        add(callPanel, text("Vincula este celular una sola vez. Después la app activa WhatsApp sola al grabar y el módulo queda activo hasta reiniciar.", 14, MUTED, false), 7);
+        add(callPanel, text("WhatsApp personal · Android 14 o posterior. Activa el módulo en Gestionar acceso. La app no cambia la depuración del teléfono.", 14, MUTED, false), 7);
         engine = button("Sin activar", BORDER, TEXT);
         engine.setOnClickListener(v -> setup());
         add(callPanel, engine, 12);
@@ -294,6 +324,9 @@ public final class MainActivity extends ProtectedActivity {
         trashSize.setMarginStart(dp(8));
         titleRow.addView(delete, trashSize);
         add(page, titleRow, 20);
+        copies = button("Copia y restauración de audios", BORDER, ACCENT);
+        copies.setOnClickListener(v -> chooseTransfer());
+        add(page, copies, 8);
         library = column();
         add(page, library, 3);
     }
@@ -336,25 +369,15 @@ public final class MainActivity extends ProtectedActivity {
     }
 
     private void setup() {
-        if (RecordingService.status.phase() != RecordingService.Phase.IDLE || authorizing) return;
+        if (!unlocked() || RecordingService.status.phase() != RecordingService.Phase.IDLE || authorizing) return;
         stopPlayback();
         startActivity(new Intent(this, SetupActivity.class));
     }
 
     private void startWhatsApp(boolean isTest) {
-        if (CallAccess.ready()) { requestCapture(isTest); return; }
-        if (!AutoActivation.linked(this)) { setup(); return; }
-        localMessage = "Activando WhatsApp…";
-        AutoActivation.start(this, ok -> handler.post(() -> {
-            if (isDestroyed()) return;
-            if (ok) {
-                localMessage = "";
-                requestCapture(isTest);
-            } else {
-                localMessage = AutoActivation.progress;
-                Toast.makeText(this, localMessage, Toast.LENGTH_LONG).show();
-            }
-        }));
+        if (!unlocked()) return;
+        if (CallAccess.ready()) requestCapture(isTest);
+        else setup();
     }
 
     @Override
@@ -367,11 +390,6 @@ public final class MainActivity extends ProtectedActivity {
         if (capturing(RecordingService.status.phase())) sendControl(RecordingService.REFRESH_OVERLAY);
         updateSource();
         if (RecordingService.status.phase() != RecordingService.Phase.IDLE) loadLibrary();
-        else if (mode == Mode.CALL && !CallAccess.ready()
-                && SystemClock.elapsedRealtime() - lastAutoAttempt > 60_000) {
-            lastAutoAttempt = SystemClock.elapsedRealtime();
-            AutoActivation.start(this, null);
-        }
         lastRevision = -1;
         refresh.run();
     }
@@ -476,7 +494,7 @@ public final class MainActivity extends ProtectedActivity {
     }
 
     private void requestCapture(boolean testAudio) {
-        if (authorizing || RecordingService.status.phase() != RecordingService.Phase.IDLE) return;
+        if (!unlocked() || authorizing || RecordingService.status.phase() != RecordingService.Phase.IDLE) return;
         if (mode != Mode.CALL && selectedDevice != 0 && selectedInput(selectedDevice) == null) {
             localMessage = DISCONNECTED;
             return;
@@ -527,6 +545,23 @@ public final class MainActivity extends ProtectedActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == EXPORT_AUDIO || request == IMPORT_AUDIO) {
+            if (result != RESULT_OK || data == null) return;
+            List<Uri> selectedFiles = new ArrayList<>();
+            if (data.getData() != null) selectedFiles.add(data.getData());
+            ClipData clips = data.getClipData();
+            if (clips != null) {
+                for (int i = 0; i < clips.getItemCount(); i++) {
+                    Uri u = clips.getItemAt(i).getUri();
+                    if (u != null && !selectedFiles.contains(u)) selectedFiles.add(u);
+                }
+            }
+            if (selectedFiles.isEmpty()) return;
+            Runnable action = () -> transfer(request == EXPORT_AUDIO, selectedFiles);
+            if (unlocked()) action.run();
+            else afterUnlock = action;
+            return;
+        }
         if (request == SELECT_CALL) {
             if (result == RESULT_OK && data != null && data.getData() != null) {
                 startActivity(new Intent(this, CallActivity.class).setData(data.getData())
@@ -534,6 +569,53 @@ public final class MainActivity extends ProtectedActivity {
             }
             return;
         }
+    }
+
+    private void chooseTransfer() {
+        if (!unlocked() || transferring || RecordingService.status.phase() != RecordingService.Phase.IDLE) return;
+        new AlertDialog.Builder(this).setTitle("Copia y restauración")
+                .setMessage("Exportar copia todos los audios privados a la carpeta que elijas. Los archivos M4A quedan fuera del bloqueo de la app. Elige una carpeta privada y revisa las copias antes de desinstalar. Restaurar añade los archivos elegidos sin reemplazar originales.")
+                .setPositiveButton("Exportar todo", (d, w) -> {
+                    if (unlocked()) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), EXPORT_AUDIO);
+                })
+                .setNeutralButton("Restaurar", (d, w) -> {
+                    if (unlocked()) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
+                            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), IMPORT_AUDIO);
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void transfer(boolean exporting, List<Uri> selectedFiles) {
+        if (!unlocked() || transferring) return;
+        transferring = true;
+        copies.setText(exporting ? "Verificando copias…" : "Restaurando audios…");
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            String summary;
+            try {
+                List<RecordingFiles.Entry> entries = new ArrayList<>();
+                if (exporting) PrivateAudio.append(app, entries);
+                int total = exporting ? entries.size() : selectedFiles.size();
+                int count = exporting ? AudioTransfer.export(app, selectedFiles.get(0), entries)
+                        : AudioTransfer.restore(app, selectedFiles);
+                summary = (exporting ? "Copias verificadas: " : "Audios restaurados: ") + count + " de " + total
+                        + (count == total ? "." : ". Conserva los originales. Revisa el espacio y el formato M4A.");
+            } catch (RuntimeException error) {
+                summary = "No se completó la operación. Conserva los archivos originales.";
+            }
+            String result = summary;
+            handler.post(() -> {
+                transferring = false;
+                if (isDestroyed() || isFinishing()) return;
+                copies.setText("Copia y restauración de audios");
+                Runnable done = () -> {
+                    loadLibrary();
+                    new AlertDialog.Builder(this).setMessage(result).setPositiveButton("Cerrar", null).show();
+                };
+                if (unlocked()) done.run(); else afterUnlock = done;
+            });
+        }, "copiar-audios").start();
     }
 
     private void beginRecording() {
@@ -574,25 +656,26 @@ public final class MainActivity extends ProtectedActivity {
             boolean ready = CallAccess.ready();
             callPanel.setVisibility(idle ? View.VISIBLE : View.GONE);
             boolean activating = AutoActivation.busy();
-            setText(engine, ready ? "Gestionar acceso" : AutoActivation.linked(this) ? "Activar ahora" : "Vincular (solo la primera vez)");
+            setText(engine, "Gestionar acceso");
             engine.setEnabled(idle && !activating);
             if (ready && localMessage.startsWith("Activ")) localMessage = "";
-            if (idle) stateText = ready ? "WhatsApp · Listo para grabar" : activating ? AutoActivation.progress : "WhatsApp · Se activará al grabar";
+            if (idle) stateText = ready ? "WhatsApp · Listo para grabar" : activating ? AutoActivation.progress : "WhatsApp · Activa el módulo para grabar";
             if (recording && RecordingService.recordedMs == 0) stateText = "Esperando llamada de WhatsApp";
         }
         setText(state, stateText);
         setText(clock, elapsed(waiting ? 0 : RecordingService.recordedMs));
         setIcon(record, recording ? R.drawable.ic_pause : paused ? R.drawable.ic_play : R.drawable.ic_record,
                 recording ? "Pausar" : paused ? "Reanudar" : "Iniciar grabación");
-        record.setEnabled(idle || active);
-        test.setVisibility(idle ? View.VISIBLE : View.GONE);
+        copies.setEnabled(idle && !transferring);
+        record.setEnabled((idle && !transferring) || active);
+        test.setVisibility(idle && !transferring ? View.VISIBLE : View.GONE);
         for (Button tab : modes) tab.setEnabled(idle);
         stop.setVisibility(active ? View.VISIBLE : View.GONE);
         source.setEnabled(idle || active);
         shorten.setEnabled(idle);
         String detail = localMessage.isEmpty() && !waiting ? status.message() : localMessage;
         if (recording && mode == Mode.CALL) {
-            detail = RecordingService.recordedMs == 0 ? "Vuelve a WhatsApp. La app espera la llamada hasta 5 min."
+            detail = RecordingService.recordedMs == 0 ? (RecordingService.testing ? "Prueba de 10 s. Vuelve a WhatsApp." : "Vuelve a WhatsApp. La app espera la llamada hasta 5 min.")
                     : (RecordingService.internalSignal() ? "WhatsApp con señal" : "WhatsApp sin señal")
                     + (status.microphone() == 0 ? " · Micrófono apagado" : RecordingService.micPeak > 100 ? " · Micrófono con señal" : " · Micrófono sin señal");
         } else if (recording && detail.isEmpty()) {
@@ -723,6 +806,7 @@ public final class MainActivity extends ProtectedActivity {
     }
 
     private void confirmDelete() {
+        if (transferring) return;
         Set<Uri> targets = new HashSet<>(selected);
         if (targets.isEmpty()) return;
         String prompt = targets.size() == 1 ? "¿Borrar la grabación marcada?"

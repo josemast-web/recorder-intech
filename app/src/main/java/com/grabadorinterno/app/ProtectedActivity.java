@@ -9,7 +9,7 @@ import android.os.SystemClock;
 import android.view.View;
 import android.widget.Toast;
 
-// La única restricción de la app: se entra solo con huella (biometría fuerte).
+// Android decide qué sensores biométricos compatibles puede ofrecer.
 // Tras desbloquear, puedes salir a WhatsApp y volver durante 5 minutos sin repetir la huella.
 abstract class ProtectedActivity extends Activity {
     private static final long GRACE_MS = 5 * 60_000;
@@ -17,6 +17,19 @@ abstract class ProtectedActivity extends Activity {
     private static boolean verified;
     private static long leftAt;
     private CancellationSignal prompt;
+    private boolean resumed;
+
+    final boolean unlocked() {
+        return resumed && verified && !isFinishing() && !isDestroyed()
+                && !getSystemService(android.app.KeyguardManager.class).isDeviceLocked();
+    }
+
+    protected void onUnlocked() {}
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
 
     @Override protected void onStart() {
         super.onStart();
@@ -28,11 +41,14 @@ abstract class ProtectedActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (unlocked()) onUnlocked();
         if (!verified && prompt == null) {
             cover(true);
             authenticate(() -> {
                 verified = true;
                 cover(false);
+                if (unlocked()) onUnlocked();
             }, this::finishAffinity);
         }
     }
@@ -57,7 +73,7 @@ abstract class ProtectedActivity extends Activity {
                 ? biometrics.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                 : biometrics.canAuthenticate();
         if (available != BiometricManager.BIOMETRIC_SUCCESS) {
-            Toast.makeText(this, "Registra una huella en Ajustes de Android para abrir Recorder Intech.",
+            Toast.makeText(this, "Configura la biometría en Ajustes de Android para abrir Recorder Intech.",
                     Toast.LENGTH_LONG).show();
             cancel.run();
             return;
@@ -65,7 +81,7 @@ abstract class ProtectedActivity extends Activity {
         CancellationSignal signal = new CancellationSignal();
         prompt = signal;
         var builder = new BiometricPrompt.Builder(this)
-                .setTitle("Recorder Intech").setSubtitle("Usa tu huella para entrar.")
+                .setTitle("Recorder Intech").setSubtitle("Usa la biometría del teléfono para entrar.")
                 .setConfirmationRequired(false)
                 .setNegativeButton("Salir", getMainExecutor(), (d, w) -> {
                     if (prompt != signal) return;

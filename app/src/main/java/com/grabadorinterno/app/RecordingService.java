@@ -127,7 +127,7 @@ public final class RecordingService extends Service {
             new Thread(() -> {
                 PcmCapture.Result result = PcmCapture.run(this, options, () -> stopRequested,
                         () -> status.phase() == Phase.PAUSED, () -> status.microphone(),
-                        () -> main.post(this::recordingStarted), id -> main.post(() -> microphoneFailed(id)),
+                        () -> main.post(this::recordingStarted), (id, available) -> main.post(() -> microphoneChanged(id, available)),
                         RecordingService::reportLevels, millis -> recordedMs = millis);
                 main.post(() -> complete(result));
             }, "audio-capture").start();
@@ -150,6 +150,7 @@ public final class RecordingService extends Service {
             case SAVING -> "Guardando";
             default -> "Iniciando captura";
         };
+        if (!paused && RETRY.equals(status.message())) subtitle = RETRY;
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setContentTitle(callMode ? "Recorder Intech · WhatsApp" : getString(R.string.app_name))
                 .setContentText(subtitle)
@@ -159,7 +160,7 @@ public final class RecordingService extends Service {
                 .setOnlyAlertOnce(true);
         if (isCapturing()) {
             RemoteViews controls = new RemoteViews(getPackageName(), R.layout.notification_controls);
-            controls.setTextViewText(R.id.notification_status, paused ? "En pausa" : testing ? "Prueba" : "Grabando");
+            controls.setTextViewText(R.id.notification_status, paused ? "En pausa" : RETRY.equals(status.message()) ? "Sin micrófono" : testing ? "Prueba" : "Grabando");
             bindControl(controls, R.id.notification_pause, paused ? R.drawable.ic_play : R.drawable.ic_pause,
                     paused ? "Reanudar" : "Pausar", TOGGLE_PAUSE, 1);
             bindControl(controls, R.id.notification_stop, R.drawable.ic_stop, "Detener y guardar", STOP, 2);
@@ -243,7 +244,7 @@ public final class RecordingService extends Service {
     private void togglePause() {
         Phase phase = status.phase() == Phase.RECORDING ? Phase.PAUSED : Phase.RECORDING;
         lastSignal = 0;
-        setStatus(phase, status.message(), status.microphone());
+        setStatus(phase, RETRY.equals(status.message()) ? "" : status.message(), status.microphone());
         updateNotification();
     }
 
@@ -278,11 +279,12 @@ public final class RecordingService extends Service {
         updateNotification();
     }
 
-    private void microphoneFailed(int id) {
-        if (!stopRequested && status.microphone() == id) {
-            setStatus(status.phase(), "Micrófono indisponible. Reintentando…", 0);
-            updateNotification();
-        }
+    private static final String RETRY = "Micrófono sin datos. Reintentando… Puedes elegir otra entrada.";
+
+    private void microphoneChanged(int id, boolean available) {
+        if (stopRequested || status.microphone() != id || !isCapturing()) return;
+        setStatus(status.phase(), available ? "" : RETRY, id);
+        updateNotification();
     }
 
     private void requestStop() {

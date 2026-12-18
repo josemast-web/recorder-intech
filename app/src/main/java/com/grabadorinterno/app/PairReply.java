@@ -27,7 +27,7 @@ public final class PairReply extends BroadcastReceiver {
         cancel(c);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Vincular este celular", NotificationManager.IMPORTANCE_DEFAULT));
-        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CHANNEL).getImportance() == 0)
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CHANNEL).getImportance() == NotificationManager.IMPORTANCE_NONE)
             return false;
         expected = UUID.randomUUID().toString();
         expires = SystemClock.elapsedRealtime() + 180000;

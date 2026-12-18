@@ -6,14 +6,13 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.net.Uri;
-import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
 import java.util.function.BooleanSupplier;
-import java.util.function.IntConsumer;
+import java.util.function.BiConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.LongConsumer;
 
@@ -54,111 +53,107 @@ final class PcmCapture {
 
     static Result run(Context context, Options options, BooleanSupplier stopping,
                       BooleanSupplier paused, IntSupplier microphoneId, Runnable started,
-                      IntConsumer microphoneFailed, Levels levels, LongConsumer elapsed) {
+                      BiConsumer<Integer, Boolean> inputState, Levels levels, LongConsumer elapsed) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         Uri destination = null;
         boolean saved = false;
         String problem = null;
         Microphone microphone = null;
+        boolean gotData = false;
         try {
             if (stopping.getAsBoolean()) return new Result(false, null);
-            String prefix = options.test() ? "Prueba" : "Reunión";
-            destination = RecordingFiles.create(context, prefix);
-            try (ParcelFileDescriptor file = context.getContentResolver().openFileDescriptor(destination, "rw")) {
-                if (file == null) throw new IOException("No se pudo abrir el archivo.");
-                try (AacFile encoder = new AacFile(file, SAMPLE_RATE, true)) {
-                    MeetingAudio meeting = new MeetingAudio(encoder, options.shortenPauses());
-                    if (!stopping.getAsBoolean()) started.run();
-                    short[] stereo = new short[BLOCK_FRAMES * 2];
-                    short[] mono = new short[BLOCK_FRAMES];
-                    long totalFrames = 0;
-                    long lastTick = SystemClock.elapsedRealtime();
-                    long retryAt = 0;
-                    int currentDevice = 0;
-                    while (!stopping.getAsBoolean()) {
-                        long now = SystemClock.elapsedRealtime();
-                        boolean pause = paused.getAsBoolean();
-                        int requestedDevice = pause ? 0 : microphoneId.getAsInt();
-                        if (requestedDevice != currentDevice || (microphone == null && requestedDevice != 0 && now >= retryAt)) {
-                            if (microphone != null) microphone.close();
-                            microphone = null;
-                            currentDevice = requestedDevice;
-                            int id = resolve(context, requestedDevice);
-                            if (id > 0) {
-                                try {
-                                    microphone = new Microphone(context, id, SAMPLE_RATE);
-                                } catch (RuntimeException failure) {
-                                    Log.w(TAG, "Microphone could not start", failure);
-                                    if (requestedDevice != AUTOMATIC) microphoneFailed.accept(requestedDevice);
-                                    retryAt = now + 3_000;
-                                }
-                            } else retryAt = now + 3_000;
+            destination = RecordingFiles.create(context, options.test() ? "Prueba" : "Reunión");
+            try (AacFile encoder = new AacFile(new CaptureStore(context, destination), SAMPLE_RATE, true)) {
+                MeetingAudio meeting = new MeetingAudio(encoder, options.shortenPauses());
+                if (!stopping.getAsBoolean()) started.run();
+                short[] stereo = new short[BLOCK_FRAMES * 2];
+                short[] mono = new short[BLOCK_FRAMES];
+                long totalFrames = 0;
+                CaptureClock clock = new CaptureClock(SystemClock.elapsedRealtime());
+                CaptureClock.Input input = new CaptureClock.Input();
+                while (!stopping.getAsBoolean()) {
+                    long now = SystemClock.elapsedRealtime();
+                    boolean pause = paused.getAsBoolean();
+                    long active = clock.tick(now, pause);
+                    if (clock.expired(options.test())) break;
+                    int requested = pause ? 0 : microphoneId.getAsInt();
+                    if (input.select(requested, active) && microphone != null) {
+                        microphone.close();
+                        microphone = null;
+                    }
+                    if (pause) { SystemClock.sleep(20); continue; }
+                    int frames = 0;
+                    long due = active * SAMPLE_RATE / 1000 - totalFrames;
+                    try {
+                        if (microphone == null && input.canOpen(active) && due < BLOCK_FRAMES) {
+                            int id = resolve(context, requested);
+                            if (id <= 0) throw new IllegalStateException("No hay micrófono disponible.");
+                            microphone = new Microphone(context, id, SAMPLE_RATE);
+                            input.opened(active);
                         }
-                        if (pause) {
-                            lastTick = now;
-                            SystemClock.sleep(20);
-                            continue;
-                        }
-                        int frames;
-                        int peak = 0;
                         if (microphone != null) {
-                            try {
-                                frames = microphone.read(mono, BLOCK_FRAMES);
-                            } catch (RuntimeException failure) {
-                                Log.w(TAG, "Microphone routing was interrupted", failure);
-                                microphone.close();
-                                microphone = null;
-                                if (requestedDevice != AUTOMATIC) microphoneFailed.accept(requestedDevice);
-                                retryAt = now + 3_000;
+                            frames = microphone.read(mono, BLOCK_FRAMES);
+                            if (frames > 0) {
+                                gotData = true;
+                                if (input.received(active)) inputState.accept(requested, true);
+                            } else if (input.stalled(active)) {
+                                throw new IllegalStateException("Micrófono sin datos.");
+                            } else {
+                                SystemClock.sleep(5);
                                 continue;
                             }
-                            if (frames <= 0) {
-                                // Mantiene el tiempo real aunque el micrófono aún no entregue audio.
-                                if (now - lastTick < 250) { SystemClock.sleep(5); continue; }
-                                frames = (int) Math.min(BLOCK_FRAMES, (now - lastTick) * SAMPLE_RATE / 1000);
-                                java.util.Arrays.fill(mono, 0, frames, (short) 0);
-                            }
-                        } else {
-                            // Micrófono apagado: se escribe silencio para conservar la línea de tiempo.
-                            if (now - lastTick < 20) { SystemClock.sleep(5); continue; }
-                            frames = (int) Math.min(BLOCK_FRAMES, (now - lastTick) * SAMPLE_RATE / 1000);
-                            java.util.Arrays.fill(mono, 0, frames, (short) 0);
                         }
-                        lastTick = now;
-                        if (paused.getAsBoolean() || stopping.getAsBoolean()) continue;
-                        if (options.test()) frames = (int) Math.min(frames, SAMPLE_RATE * 10L - totalFrames);
-                        for (int i = 0; i < frames; i++) {
-                            short sample = mono[i];
-                            peak = Math.max(peak, Math.abs(sample));
-                            stereo[2 * i] = stereo[2 * i + 1] = sample;
+                    } catch (RuntimeException error) {
+                        Log.w(TAG, "Entrada interrumpida", error);
+                        if (microphone != null) microphone.close();
+                        microphone = null;
+                        if (input.failed(active)) inputState.accept(requested, false);
+                        if (error instanceof SecurityException) {
+                            problem = "Se perdió el permiso de micrófono.";
+                            break;
                         }
-                        levels.update(peak, peak, now);
-                        meeting.write(stereo, frames);
-                        totalFrames += frames;
-                        elapsed.accept(totalFrames * 1_000L / SAMPLE_RATE);
-                        if (options.test() && totalFrames >= SAMPLE_RATE * 10L) break;
                     }
+                    if (frames <= 0) {
+                        // El silencio intencional y el fallo tienen estados distintos. El reloj no se ralentiza.
+                        if (due < BLOCK_FRAMES) { SystemClock.sleep(5); continue; }
+                        frames = BLOCK_FRAMES;
+                        java.util.Arrays.fill(mono, 0, frames, (short) 0);
+                    }
+                    if (paused.getAsBoolean() || stopping.getAsBoolean()) continue;
+                    if (options.test()) frames = (int) Math.min(frames, SAMPLE_RATE * 10L - totalFrames);
+                    int peak = 0;
+                    for (int i = 0; i < frames; i++) {
+                        short sample = mono[i];
+                        peak = Math.max(peak, Math.abs(sample));
+                        stereo[2 * i] = stereo[2 * i + 1] = sample;
+                    }
+                    levels.update(peak, peak, now);
+                    meeting.write(stereo, frames);
+                    totalFrames += frames;
+                    elapsed.accept(totalFrames * 1_000L / SAMPLE_RATE);
+                    if (options.test() && totalFrames >= SAMPLE_RATE * 10L) break;
+                }
+                if (microphone != null) { microphone.close(); microphone = null; }
+                if (options.test() && !gotData) {
+                    problem = problem == null ? "Prueba sin datos. Comprueba el micrófono y vuelve a intentarlo." : problem;
+                } else {
                     meeting.finish();
                     saved = encoder.finish();
                 }
             }
             if (saved) {
                 saved = false;
-                RecordingFiles.publish(context.getContentResolver(), destination);
+                CaptureStore.publish(context, destination);
                 saved = true;
             }
         } catch (IOException | RuntimeException failure) {
             saved = false;
-            problem = "No se pudo guardar la grabación. Revisa los permisos y el espacio disponible.";
+            problem = "No se pudo guardar. Se conservarán los tramos disponibles para intentar recuperarlos.";
             Log.e(TAG, "Recording failed", failure);
         } finally {
             if (microphone != null) microphone.close();
             if (destination != null && !saved) {
-                try {
-                    context.getContentResolver().delete(destination, null, null);
-                } catch (RuntimeException failure) {
-                    Log.w(TAG, "Could not remove unfinished audio", failure);
-                }
+                CaptureStore.interrupted(context, destination, options.test() && !gotData);
             }
         }
         return new Result(saved, problem);

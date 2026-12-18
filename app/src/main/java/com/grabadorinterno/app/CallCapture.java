@@ -2,7 +2,6 @@ package com.grabadorinterno.app;
 
 import android.content.Context;
 import android.net.Uri;
-import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 
 import java.io.IOException;
@@ -25,13 +24,19 @@ final class CallCapture {
         var input = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
         try {
             uri = RecordingFiles.create(context, test ? "Prueba WhatsApp" : "WhatsApp");
-            try (ParcelFileDescriptor fd = context.getContentResolver().openFileDescriptor(uri, "rw");
-                 AacFile file = new AacFile(fd, 48000, false)) {
+            try (AacFile file = new AacFile(new CaptureStore(context, uri), 48000, false)) {
                 long last = SystemClock.elapsedRealtime();
+                CaptureClock clock = new CaptureClock(last);
                 boolean suspended = false;
                 started.run();
                 while (!stopping.getAsBoolean()) {
-                    if (paused.getAsBoolean()) {
+                    boolean pause = paused.getAsBoolean();
+                    clock.tick(SystemClock.elapsedRealtime(), pause);
+                    if (clock.expired(test)) {
+                        if (total == 0) issue = "Prueba sin datos de llamada tras 10 s. Comprueba WhatsApp.";
+                        break;
+                    }
+                    if (pause) {
                         if (!suspended) CallAccess.close(CallAccess.PAUSE);
                         suspended = true;
                         last = SystemClock.elapsedRealtime();
@@ -74,18 +79,18 @@ final class CallCapture {
                 }
                 if (!file.finish()) return new PcmCapture.Result(false, issue);
             }
-            RecordingFiles.publish(context.getContentResolver(), uri);
+            CaptureStore.publish(context, uri);
             saved = true;
             context.getSharedPreferences("clips", 0).edit()
                     .putInt(uri.getLastPathSegment()+".signals", (remoteSamples > 2400 ? 1 : 0)
                             | (localSamples > 2400 ? 2 : 0)).apply();
         } catch (IOException | RuntimeException failure) {
-            issue = "No se pudo guardar el audio de WhatsApp.";
+            issue = "No se pudo guardar la llamada. Se conservarán los tramos disponibles para intentar recuperarlos.";
         } finally {
             // Solo cierra la captura: el modulo queda listo para la siguiente llamada.
             CallAccess.close(CallAccess.END);
             if (!saved && uri != null) {
-                try { context.getContentResolver().delete(uri, null, null); } catch (RuntimeException ignored) {}
+                CaptureStore.interrupted(context, uri, false);
             }
         }
         return new PcmCapture.Result(saved, issue);

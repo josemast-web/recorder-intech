@@ -90,10 +90,8 @@ public final class LocalActivation {
             TlsClientProtocol tls = new TlsClientProtocol(socket.getInputStream(), socket.getOutputStream());
             tls.connect(new PairingConnectionCtx.AdbTlsClient(new BcTlsCrypto(new SecureRandom()), key));
             if (!receive(tls.getInputStream()).equals("CNXN")) throw new IOException("Vinculación no válida");
-            // Concede WRITE_SECURE_SETTINGS (para encender la depuracion inalambrica sin abrir Ajustes)
-            // y arranca el modulo. La disponibilidad se confirma despues con el Binder local.
-            send(tls.getOutputStream(), "OPEN", 1, 0, "shell:pm grant com.grabadorinterno.app "
-                    + "android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1; CLASSPATH=" + path
+            // La app nunca modifica los ajustes de depuración ni solicita permisos de sistema.
+            send(tls.getOutputStream(), "OPEN", 1, 0, "shell:CLASSPATH=" + path
                     + " nohup app_process / com.grabadorinterno.app.WhatsAppSession </dev/null >/dev/null 2>&1 &");
             if (!receive(tls.getInputStream()).equals("OKAY")) throw new IOException("No autorizado");
             String end = receive(tls.getInputStream());

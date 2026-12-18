@@ -57,11 +57,11 @@ public final class SetupActivity extends ProtectedActivity {
         stop = button(page, "Desactivar módulo", true, v -> {
             if (idle()) {
                 CallAccess.close(CallAccess.REVOKE);
-                message = "Módulo apagado. Se volverá a activar solo al grabar una llamada.";
+                message = "Módulo apagado. Solo se activará si lo solicitas de nuevo.";
             }
         });
         supported = Build.VERSION.SDK_INT >= 34;
-        if (!supported) problem = "Las llamadas necesitan Android 14 o posterior. Normal y Reuniones siguen disponibles.";
+        if (!supported) problem = "Las llamadas necesitan Android 14 o posterior. Puedes seguir grabando reuniones.";
         else try {
             getPackageManager().getApplicationInfo(CallAccess.TARGET, 0);
         } catch (PackageManager.NameNotFoundException e) {
@@ -77,7 +77,7 @@ public final class SetupActivity extends ProtectedActivity {
 
         first = card();
         text(first,"2   Vincular una vez",17,TEXT);
-        text(first,"Solo se hace una vez. Recorder Intech guarda la clave y después activa WhatsApp automáticamente.",15,MUTED);
+        text(first,"Solo se hace una vez. Recorder Intech guarda la clave en este teléfono.",15,MUTED);
         text(first,"Prepara la notificación. En Ajustes toca «Vincular dispositivo con código». Sin cerrar esa ventana, baja la cortina y responde con el puerto de esa ventana, un espacio y el código de 6 dígitos.",15,MUTED);
         notify = button(first,"Preparar notificación",true,v -> prepare());
         text(first,"O usa pantalla dividida",16,TEXT);
@@ -85,6 +85,7 @@ public final class SetupActivity extends ProtectedActivity {
         pairPort = field(first,"Puerto de vinculación",5,false);
         code = field(first,"Código de 6 dígitos",6,true);
         submit = button(first,"Vincular este celular",false,v -> {
+            if (!unlocked()) return;
             String p = pairPort.getText().toString();
             if (!portOK(p) || !code.getText().toString().matches("[0-9]{6}")) {
                 inline("Comprueba el puerto y los seis dígitos del código."); return;
@@ -96,8 +97,8 @@ public final class SetupActivity extends ProtectedActivity {
         });
 
         connect = card();
-        text(connect,"3   Activar (automático)",17,TEXT);
-        text(connect,"La app enciende la depuración inalámbrica, encuentra el puerto sola y activa el módulo. Normalmente no necesitas entrar aquí: se activa sola al grabar en WhatsApp.",15,MUTED);
+        text(connect,"3   Activar el módulo",17,TEXT);
+        text(connect,"Activa tú la depuración inalámbrica en Ajustes. La aplicación solo buscará el puerto local cuando pulses Activar. Puedes desactivar el módulo aquí.",15,MUTED);
         activate = button(connect,"Activar módulo de WhatsApp",true,v -> activate());
         text(connect,"Opcional: si la búsqueda falla, escribe el puerto de «Dirección IP y puerto».",14,MUTED);
         port = field(connect,"Puerto de conexión (opcional)",5,false);
@@ -105,7 +106,7 @@ public final class SetupActivity extends ProtectedActivity {
         LinearLayout tips = card();
         text(tips,"4   Comprobar ambas voces",17,TEXT);
         text(tips,"Haz una llamada, pulsa «Probar audio · 10 s» y vuelve a WhatsApp. En Grabaciones → Canales escucha cada fuente.",15,MUTED);
-        text(tips,"El módulo queda activo hasta reiniciar el teléfono. Después de reiniciar se reactiva solo cuando grabas.",15,MUTED);
+        text(tips,"Después de reiniciar, vuelve aquí para activar el módulo. Apaga la depuración cuando ya no la necesites.",15,MUTED);
         button(tips,"Solucionar problemas",false,v -> help());
         forget = button(page,"Eliminar vínculo de este celular",false,v -> remove());
         forget.setTextColor(0xffffb3b3);
@@ -114,7 +115,7 @@ public final class SetupActivity extends ProtectedActivity {
     }
 
     private boolean idle() {
-        if (RecordingService.status.phase() == RecordingService.Phase.IDLE && !working.get()) return true;
+        if (unlocked() && RecordingService.status.phase() == RecordingService.Phase.IDLE && !working.get() && !AutoActivation.busy()) return true;
         inline("Espera a que termine la operación en curso."); return false;
     }
     private void loadLink() {
@@ -187,7 +188,7 @@ public final class SetupActivity extends ProtectedActivity {
                 prefs(app).edit().putBoolean("pending",true).apply();
                 LocalActivation.pair(number,secret);
                 prefs(app).edit().putBoolean("linked",true).remove("pending").apply();
-                message="Vínculo creado. Recorder Intech activará WhatsApp automáticamente.";
+                message="Vínculo creado. Pulsa Activar para iniciar el módulo.";
             } catch (Exception e) {
                 message="No se pudo vincular. Solicita otro código y comprueba el puerto de la ventana de vinculación.";
             } finally {
@@ -200,10 +201,10 @@ public final class SetupActivity extends ProtectedActivity {
     }
 
     private void activate() {
-        if (!idle() || !linked || CallAccess.ready()) return;
+        if (!unlocked() || !supported || !idle() || !linked || CallAccess.ready()) return;
         String p=port.getText().toString();
         if (p.isEmpty()) {
-            message="Activando automáticamente…";
+            message="Activando el módulo…";
             activate.setText("Activando…");
             AutoActivation.start(this, ok -> ui.post(() -> {
                 message = ok ? "Listo. El módulo quedará activo hasta reiniciar el teléfono." : AutoActivation.progress;

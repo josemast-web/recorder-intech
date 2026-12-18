@@ -21,6 +21,7 @@ import java.util.Arrays;
 
 // Modulo de WhatsApp iniciado por la depuracion inalambrica local. Permanece activo hasta reiniciar
 // el telefono o pulsar Desactivar modulo; ya no caduca por inactividad ni al terminar una grabacion.
+@android.annotation.TargetApi(34)
 public final class WhatsAppSession extends Binder {
     private static final int BLOCK = 960;
     private final Context context;
@@ -183,6 +184,10 @@ public final class WhatsAppSession extends Binder {
         if (!useMic) micUnavailable = false;
         if (useMic && microphone == null && !micUnavailable) {
             try {
+                if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    throw new SecurityException("Micrófono no autorizado.");
+                }
                 microphone = new AudioRecord.Builder().setContext(context)
                         .setAudioSource(MediaRecorder.AudioSource.MIC).setPrivacySensitive(false)
                         .setAudioFormat(format(AudioFormat.CHANNEL_IN_MONO)).setBufferSizeInBytes(19200).build();

@@ -17,16 +17,26 @@ final class AacFile implements AutoCloseable {
     private final int sampleRate;
     private MediaCodec codec;
     private MediaMuxer muxer;
+    private final CaptureStore store;
     private int track = -1;
     private boolean hasSamples;
     private boolean ended;
     private long framesWritten;
 
     AacFile(ParcelFileDescriptor file, int sampleRate, boolean light) throws IOException {
+        this(file, null, sampleRate, light);
+    }
+
+    AacFile(CaptureStore store, int sampleRate, boolean light) throws IOException {
+        this(null, store, sampleRate, light);
+    }
+
+    private AacFile(ParcelFileDescriptor file, CaptureStore store, int sampleRate, boolean light) throws IOException {
         this.sampleRate = sampleRate;
+        this.store = store;
         channels = light ? 1 : 2;
         try {
-            muxer = new MediaMuxer(file.getFileDescriptor(),
+            if (store == null) muxer = new MediaMuxer(file.getFileDescriptor(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             MediaFormat format = MediaFormat.createAudioFormat(
                     MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels);
@@ -76,7 +86,8 @@ final class AacFile implements AutoCloseable {
             drain(10_000);
         }
         if (!hasSamples) return false;
-        muxer.stop();
+        if (store == null) muxer.stop();
+        else store.finish();
         return true;
     }
 
@@ -100,8 +111,13 @@ final class AacFile implements AutoCloseable {
             if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return;
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 if (track != -1) throw new IOException("El formato del codificador cambió.");
-                track = muxer.addTrack(codec.getOutputFormat());
-                muxer.start();
+                if (store == null) {
+                    track = muxer.addTrack(codec.getOutputFormat());
+                    muxer.start();
+                } else {
+                    store.configure(codec.getOutputFormat());
+                    track = 0;
+                }
             } else if (index >= 0) {
                 try {
                     if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
@@ -109,7 +125,8 @@ final class AacFile implements AutoCloseable {
                         if (buffer == null || track < 0) throw new IOException("No se pudo leer el audio AAC.");
                         buffer.position(info.offset);
                         buffer.limit(info.offset + info.size);
-                        muxer.writeSampleData(track, buffer, info);
+                        if (store == null) muxer.writeSampleData(track, buffer, info);
+                        else store.write(buffer, info);
                         hasSamples = true;
                     }
                     ended = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
@@ -127,6 +144,7 @@ final class AacFile implements AutoCloseable {
             if (codec != null) codec.release();
         } finally {
             if (muxer != null) muxer.release();
+            if (store != null) store.close();
         }
     }
 }

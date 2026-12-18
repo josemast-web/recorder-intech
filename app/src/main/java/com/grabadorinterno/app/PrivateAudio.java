@@ -24,12 +24,14 @@ import java.util.UUID;
 public final class PrivateAudio extends ContentProvider {
     static final String AUTH = "com.grabadorinterno.app.audio";
     private static final Uri ROOT = Uri.parse("content://" + AUTH);
-    private static File directory(Context context) {
+    static File directory(Context context) {
         return new File(context.getNoBackupFilesDir(), "recordings");
     }
     static boolean owns(Uri uri) { return AUTH.equals(uri.getAuthority()); }
-    private static Uri uri(File file) { return ROOT.buildUpon().appendPath(file.getName()).build(); }
-    private static File pending(File file) { return new File(file.getParentFile(), file.getName() + ".part"); }
+    static Uri uri(File file) { return ROOT.buildUpon().appendPath(file.getName()).build(); }
+    static File pending(File file) { return new File(file.getParentFile(), file.getName() + ".part"); }
+    // El recuperador nunca toca una grabación, edición o importación en uso.
+    static final java.util.Set<String> writing = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static boolean internal() { return Binder.getCallingUid() == Process.myUid(); }
 
     private File resolve(Uri uri) {
@@ -49,7 +51,13 @@ public final class PrivateAudio extends ContentProvider {
         File dir = directory(context);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Sin almacenamiento privado");
         File file = new File(dir, UUID.randomUUID() + ".m4a");
-        if (!pending(file).createNewFile()) throw new IOException("Archivo en uso");
+        writing.add(file.getName());
+        try {
+            if (!pending(file).createNewFile()) throw new IOException("Archivo en uso");
+        } catch (IOException | RuntimeException e) {
+            writing.remove(file.getName());
+            throw e;
+        }
         context.getSharedPreferences("clips", 0).edit().putString(file.getName(), name).apply();
         return uri(file);
     }
@@ -101,6 +109,7 @@ public final class PrivateAudio extends ContentProvider {
             duration = Long.parseLong(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
         } catch (RuntimeException | IOException ignored) { }
         if (!part.renameTo(file)) return 0;
+        writing.remove(file.getName());
         getContext().getSharedPreferences("clips", 0).edit().putLong(file.getName()+".ms", duration).apply();
         return 1;
     }
@@ -108,6 +117,7 @@ public final class PrivateAudio extends ContentProvider {
         if (!internal()) throw new SecurityException();
         File file = resolve(uri);
         if (!(file.delete() || pending(file).delete())) return 0;
+        writing.remove(file.getName());
         getContext().getSharedPreferences("clips", 0).edit().remove(file.getName()).remove(file.getName()+".ms").remove(file.getName()+".signals").apply();
         return 1;
     }

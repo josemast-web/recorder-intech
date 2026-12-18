@@ -58,6 +58,10 @@ final class Microphone implements AutoCloseable {
         try {
             if (device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) enableSco(device);
             int mask = AudioFormat.CHANNEL_IN_MONO;
+            if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                throw new SecurityException("Falta el permiso de micrófono.");
+            }
             input = new AudioRecord.Builder()
                     .setAudioSource(device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                             ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
