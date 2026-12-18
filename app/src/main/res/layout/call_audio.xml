@@ -1,0 +1,35 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="22dp">
+        <TextView style="@style/EditLabel" android:text="Prueba de llamada"
+            android:textColor="#F2F6F9" android:textSize="27sp" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/report" style="@style/EditLabel" android:layout_marginTop="18dp"
+            android:textColor="#F2F6F9" android:textSize="17sp" android:lineSpacingExtra="4dp"
+            android:accessibilityLiveRegion="polite" android:text="Analizando el audio en el celular…" />
+        <ProgressBar android:id="@+id/busy" android:layout_width="40dp" android:layout_height="40dp"
+            android:layout_gravity="center_horizontal" android:layout_marginTop="18dp" />
+        <LinearLayout android:id="@+id/review" android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
+            <TextView style="@style/EditLabel" android:id="@+id/explain" android:layout_marginTop="14dp" />
+            <RadioGroup android:id="@+id/channels" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="14dp">
+                <RadioButton android:id="@+id/both" android:layout_width="match_parent"
+                    android:layout_height="48dp" android:text="Ambos canales" android:checked="true" />
+                <RadioButton android:id="@+id/left" android:layout_width="match_parent"
+                    android:layout_height="48dp" android:text="Solo izquierdo" />
+                <RadioButton android:id="@+id/right" android:layout_width="match_parent"
+                    android:layout_height="48dp" android:text="Solo derecho" />
+            </RadioGroup>
+            <TextView android:id="@+id/played" style="@style/EditLabel" android:gravity="center"
+                android:layout_marginTop="16dp" />
+            <SeekBar android:id="@+id/callPosition" android:layout_width="match_parent"
+                android:layout_height="48dp" android:contentDescription="Posición de la llamada" />
+            <Button android:id="@+id/listen" style="@style/EditButton" android:text="Escuchar" />
+            <Button android:id="@+id/importCall" style="@style/EditButton" android:text="Guardar copia M4A"
+                android:layout_marginTop="14dp" android:background="@drawable/save_background"
+                android:textColor="#101721" />
+        </LinearLayout>
+        <Button android:id="@+id/leave" style="@style/EditButton" android:text="Cerrar" android:textColor="#AFBDCE" />
+    </LinearLayout>
+</ScrollView>

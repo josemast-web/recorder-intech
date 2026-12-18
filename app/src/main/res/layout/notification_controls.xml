@@ -1,0 +1,27 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical">
+    <TextView
+        android:id="@+id/notification_status"
+        style="@android:style/TextAppearance.Material.Notification.Title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textSize="14sp" />
+    <ImageButton
+        android:id="@+id/notification_pause"
+        style="@style/NotificationControl"
+        android:src="@drawable/ic_pause" />
+    <ImageButton
+        android:id="@+id/notification_stop"
+        style="@style/NotificationControl"
+        android:src="@drawable/ic_stop" />
+    <ImageButton
+        android:id="@+id/notification_mic"
+        style="@style/NotificationControl"
+        android:src="@drawable/ic_mic_off" />
+</LinearLayout>

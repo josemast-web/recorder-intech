@@ -1,0 +1,44 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Solo para hablar con la depuración inalámbrica del propio teléfono (127.0.0.1).
+         Android exige este permiso incluso para conexiones locales; la app no se conecta a Internet. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lo concede el propio módulo la primera vez; permite encender la depuración inalámbrica sin pasos manuales. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <queries><package android:name="com.whatsapp" /></queries>
+
+    <application android:label="@string/app_name" android:icon="@drawable/ic_recorder"
+        android:theme="@style/AppTheme" android:allowAudioPlaybackCapture="false"
+        android:allowBackup="false" android:usesCleartextTraffic="false">
+        <provider android:name=".PrivateAudio" android:authorities="com.grabadorinterno.app.audio"
+            android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name=".CallAccess" android:authorities="com.grabadorinterno.app.activation"
+            android:exported="true" android:permission="android.permission.DUMP" />
+        <receiver android:name=".PairReply" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".SetupActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".EditorActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".CallActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
+        <service android:name=".RecordingService" android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="microphone" />
+    </application>
+</manifest>

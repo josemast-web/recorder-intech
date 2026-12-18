@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application' version '9.4.1'
+}
+
+android {
+    namespace 'com.grabadorinterno.app'
+    compileSdk {
+        version = release(37)
+    }
+
+    defaultConfig {
+        applicationId 'com.grabadorinterno.app'
+        minSdk 29
+        targetSdk 36
+        versionCode 7
+        versionName '4.0'
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            debuggable false
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'org.bouncycastle:bctls-jdk15to18:1.84'
+}

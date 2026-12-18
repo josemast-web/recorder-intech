@@ -1,0 +1,42 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="22dp">
+        <TextView style="@style/EditLabel" android:text="Recortar audio"
+            android:textColor="#F2F6F9" android:textSize="27sp" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/name" style="@style/EditLabel" android:layout_marginTop="6dp" />
+        <Button android:id="@+id/startTime" style="@style/EditButton" android:layout_marginTop="16dp"
+            android:gravity="start|center_vertical" />
+        <SeekBar android:id="@+id/startBar" android:contentDescription="Inicio del recorte"
+            android:layout_width="match_parent" android:layout_height="48dp" />
+        <Button android:id="@+id/endTime" style="@style/EditButton"
+            android:gravity="start|center_vertical" />
+        <SeekBar android:id="@+id/endBar" android:contentDescription="Fin del recorte"
+            android:layout_width="match_parent" android:layout_height="48dp" />
+        <TextView style="@style/EditLabel" android:text="Toca un tiempo para escribirlo con precisión." />
+        <CheckBox android:id="@+id/shorten" android:layout_marginTop="16dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:textSize="17sp" android:text="Acortar silencios" />
+        <TextView style="@style/EditLabel" android:id="@+id/explanation" android:visibility="gone"
+            android:text="Las pausas de más de 0,55 s se reducen a unos 0,18 s." />
+        <CheckBox android:id="@+id/noisy" android:visibility="gone"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="Mayor sensibilidad para ruido de fondo" />
+        <TextView style="@style/EditLabel" android:id="@+id/summary" android:layout_marginTop="18dp"
+            android:textColor="#F2F6F9" android:textSize="17sp" android:accessibilityLiveRegion="polite" />
+        <ProgressBar android:id="@+id/progress" android:visibility="gone"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="12dp" />
+        <SeekBar android:id="@+id/position" android:visibility="gone"
+            android:layout_width="match_parent" android:layout_height="48dp"
+            android:contentDescription="Posición de la vista previa" />
+        <Button android:id="@+id/preview" style="@style/EditButton" android:layout_marginTop="12dp"
+            android:text="Escuchar vista previa" />
+        <Button android:id="@+id/save" style="@style/EditButton" android:text="Guardar copia"
+            android:background="@drawable/save_background" android:textColor="#101721" />
+        <Button android:id="@+id/cancel" style="@style/EditButton" android:text="Cancelar"
+            android:textColor="#AFBDCE" />
+    </LinearLayout>
+</ScrollView>

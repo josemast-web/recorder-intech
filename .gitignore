@@ -1,0 +1,23 @@
+# Compilación y estado del IDE
+.gradle/
+.kotlin/
+.idea/
+**/build/
+**/.cxx/
+*.iml
+local.properties
+captures/
+*.log
+
+# Material de firma
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+
+# Salidas
+*.apk
+*.aab
+
+!gradle/wrapper/gradle-wrapper.jar

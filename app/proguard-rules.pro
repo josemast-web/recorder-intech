@@ -1,0 +1,9 @@
+-keep class com.grabadorinterno.app.WhatsAppSession { *; }
+-keep class com.grabadorinterno.app.WhatsAppSession$* { *; }
+-keep class com.grabadorinterno.app.CallAccess { *; }
+-keepattributes InnerClasses,EnclosingMethod,Signature
+-dontwarn javax.naming.**
+-dontwarn javax.security.auth.kerberos.**
+-dontwarn java.lang.management.**
+-dontwarn org.bouncycastle.jsse.provider.**
+-dontwarn org.bouncycastle.pqc.jcajce.provider.**

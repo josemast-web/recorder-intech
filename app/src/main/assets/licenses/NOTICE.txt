@@ -1,0 +1,11 @@
+Recorder Intech 3.1
+Local pairing components adapted from LibADB Android by Muntashir Al-Islam and
+the Bouncy Castle fork by Osservatorio Nessuno OdV, version 3.2.0, commit
+05edcc2858f540309b8fc065006aa531850daaf3.
+https://github.com/osservatorionessuno/libadb-android-bc
+Licensed under Apache License 2.0. See Apache-2.0.txt.
+Changes include local-only addresses, timeouts, signing with Android Keystore,
+removal of peer logging, removal of compatibility annotations and the use
+of the lightweight TLS provider. Only the pairing subset is incorporated.
+Bouncy Castle Java 1.84 is used under the terms in BouncyCastle.txt.
+https://www.bouncycastle.org/
