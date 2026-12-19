@@ -1,9 +1,14 @@
-# Recorder Intech 4.1
+# Recorder Intech 4.1.1
+
+## Actualizar desde 4.1
+Instala la versión 4.1.1 sobre la 4.1 con la misma firma. Conserva la instalación y sus datos. Si Android rechaza la actualización, comprueba la firma antes de desinstalar o borrar datos.
+
+La activación de WhatsApp espera hasta seis segundos a que el módulo confirme el arranque tras abrir la conexión. Esto evita el cierre prematuro que podía dejar el módulo apagado. Tanto la búsqueda automática como el puerto manual usan la misma comprobación. Si el teléfono acepta la conexión pero el módulo no responde, vuelve a pulsar **Activar módulo de WhatsApp**.
 
 ## Antes de actualizar desde 4.0
 La versión 4.0 usa una firma de depuración. Android puede rechazar la actualización directa a una versión con otra firma. En 4.0, usa **Compartir** para guardar cada grabación que quieras conservar fuera de la aplicación. Reproduce esas copias y comprueba que están todas antes de desinstalar. Desinstalar o borrar los datos elimina las grabaciones privadas.
 
-En 4.1, abre **Copia y restauración de audios → Restaurar** y selecciona los M4A. Se añaden copias privadas sin volver a comprimir el audio. Si repites la importación, tendrás duplicados.
+En 4.1.1, abre **Copia y restauración de audios → Restaurar** y selecciona los M4A. Se añaden copias privadas sin volver a comprimir el audio. Si repites la importación, tendrás duplicados.
 
 ## Acceso y privacidad
 Entra con la biometría del teléfono. Cuando sales y vuelves en menos de cinco minutos, la app puede mantener la sesión abierta. Las grabaciones nuevas quedan en el almacenamiento privado de la aplicación. Pide permiso a los participantes antes de grabar.

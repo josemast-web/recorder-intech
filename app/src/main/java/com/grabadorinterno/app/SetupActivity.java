@@ -203,42 +203,16 @@ public final class SetupActivity extends ProtectedActivity {
     private void activate() {
         if (!unlocked() || !supported || !idle() || !linked || CallAccess.ready()) return;
         String p=port.getText().toString();
-        if (p.isEmpty()) {
-            message="Activando el módulo…";
-            activate.setText("Activando…");
-            AutoActivation.start(this, ok -> ui.post(() -> {
-                message = ok ? "Listo. El módulo quedará activo hasta reiniciar el teléfono." : AutoActivation.progress;
-                if (isDestroyed() || isFinishing()) return;
-                Toast.makeText(this,message,Toast.LENGTH_LONG).show();
-                if (ok && hasWindowFocus()) finish();
-            }));
-            return;
-        }
-        if (!portOK(p)) { inline("Escribe solo el puerto de conexión, entre 1024 y 65535."); return; }
-        if (working.getAndSet(true)) return;
-        message="Conectando solo con este celular…";
-        activate.setText("Conectando…");
-        Context app=getApplicationContext();
-        new Thread(() -> {
-            boolean sent=false;
-            try {
-                LocalActivation.activate(app,Integer.parseInt(p));
-                sent=true;
-            } catch (Exception ignored) {}
-            for (int i=0; i<35 && !CallAccess.ready();i++) SystemClock.sleep(120);
-            if (CallAccess.ready()) prefs(app).edit().putInt("port",Integer.parseInt(p)).apply();
-            message=CallAccess.ready() ? "Listo. El módulo quedará activo hasta reiniciar el teléfono."
-                    : sent ? "El dispositivo no inició el módulo. Verifica tu versión de Android y WhatsApp."
-                    : "Revisa el puerto de la pantalla principal y la depuración. Si el vínculo caducó, elimínalo y vuelve a vincular.";
-            working.set(false);
-            ui.post(() -> {
-                if (!isDestroyed() && !isFinishing()) {
-                    activate.setText("Activar módulo de WhatsApp");
-                    Toast.makeText(this,message,Toast.LENGTH_LONG).show();
-                    if (CallAccess.ready() && hasWindowFocus()) finish();
-                }
-            });
-        },"ActivateLocal").start();
+        if (!p.isEmpty() && !portOK(p)) { inline("Escribe solo el puerto de conexión, entre 1024 y 65535."); return; }
+        message="Activando el módulo…";
+        activate.setText("Activando…");
+        AutoActivation.start(this, p.isEmpty() ? 0 : Integer.parseInt(p), ok -> ui.post(() -> {
+            message = ok ? "Listo. Módulo activo. Puedes desactivarlo en Gestionar acceso." : AutoActivation.progress;
+            if (isDestroyed() || isFinishing()) return;
+            activate.setText("Activar módulo de WhatsApp");
+            Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+            if (ok && hasWindowFocus()) finish();
+        }));
     }
     private void remove() {
         if (!idle()) return;

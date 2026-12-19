@@ -8,6 +8,7 @@ import org.bouncycastle.tls.crypto.impl.bc.BcTlsCrypto;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -20,6 +21,9 @@ import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import javax.security.auth.x500.X500Principal;
 
 /** Transporte solo de este dispositivo (127.0.0.1). Sin DNS, sin descubrimiento en la red local. */
@@ -77,10 +81,9 @@ public final class LocalActivation {
         } finally { Arrays.fill(code, (byte)0); }
     }
 
-    public static void activate(Context context, int port) throws Exception {
+    public static void activate(Context context, int port, BooleanSupplier ready) throws Exception {
         String path = context.getApplicationInfo().sourceDir;
-        if (!"com.grabadorinterno.app".equals(context.getPackageName())
-                || !path.matches("/data/app/[a-zA-Z0-9_~.=/+-]+/base\\.apk")) throw new IOException("APK");
+        if (!"com.grabadorinterno.app".equals(context.getPackageName())) throw new IOException("APK");
         KeyPair key = identity(false);
         try (Socket socket = openLocal(port)) {
             socket.setTcpNoDelay(true);
@@ -90,12 +93,26 @@ public final class LocalActivation {
             TlsClientProtocol tls = new TlsClientProtocol(socket.getInputStream(), socket.getOutputStream());
             tls.connect(new PairingConnectionCtx.AdbTlsClient(new BcTlsCrypto(new SecureRandom()), key));
             if (!receive(tls.getInputStream()).equals("CNXN")) throw new IOException("Vinculación no válida");
-            // La app nunca modifica los ajustes de depuración ni solicita permisos de sistema.
-            send(tls.getOutputStream(), "OPEN", 1, 0, "shell:CLASSPATH=" + path
-                    + " nohup app_process / com.grabadorinterno.app.WhatsAppSession </dev/null >/dev/null 2>&1 &");
-            if (!receive(tls.getInputStream()).equals("OKAY")) throw new IOException("No autorizado");
-            String end = receive(tls.getInputStream());
-            if (!end.equals("CLSE")) throw new IOException("No se inició el módulo");
+            startModule(tls.getInputStream(), tls.getOutputStream(), path, ready, 6_000);
+        }
+    }
+
+    static void startModule(InputStream in, OutputStream out, String path, BooleanSupplier ready,
+                            long timeoutMs) throws IOException, InterruptedException, TimeoutException {
+        if (!path.matches("/data/app/[a-zA-Z0-9_~.=/+-]+/base\\.apk")) throw new IOException("APK");
+        // Si el shell sale justo después de lanzar el proceso, puede interrumpirlo antes
+        // de que arranque. read mantiene la sesión abierta hasta la desconexión o su límite.
+        send(out, "OPEN", 1, 0, "shell:CLASSPATH=" + path
+                + " nohup app_process / com.grabadorinterno.app.WhatsAppSession </dev/null >/dev/null 2>&1 &"
+                + " read -t 8 done");
+        if (!receive(in).equals("OKAY")) throw new IOException("No autorizado");
+
+        // OKAY confirma el canal ADB. Solo el registro de un Binder vivo confirma el módulo.
+        long start = System.nanoTime();
+        while (!ready.getAsBoolean()) {
+            long remaining = timeoutMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            if (remaining <= 0) throw new TimeoutException("El módulo no confirmó el inicio");
+            Thread.sleep(Math.min(50, remaining));
         }
     }
 

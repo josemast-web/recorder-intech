@@ -2,8 +2,8 @@ package com.grabadorinterno.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.SystemClock;
 
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.muntashirakon.adb.LocalActivation;
@@ -26,43 +26,55 @@ final class AutoActivation {
 
     static boolean busy() { return running.get(); }
 
-    /** Lanza la activación en segundo plano. {@code done} recibe true si el módulo quedó listo. */
-    static void start(Context context, java.util.function.Consumer<Boolean> done) {
+    /** Puerto cero indica búsqueda local. Ambos modos esperan la misma confirmación. */
+    static void start(Context context, int port, java.util.function.Consumer<Boolean> done) {
         Context app = context.getApplicationContext();
-        if (CallAccess.ready()) { if (done != null) done.accept(true); return; }
-        if (!linked(app) || running.getAndSet(true)) { if (done != null) done.accept(false); return; }
+        if (CallAccess.ready()) { done.accept(true); return; }
+        if (!linked(app)) { progress = "Vincula este teléfono primero."; done.accept(false); return; }
+        if (running.getAndSet(true)) return;
+        progress = "Comprobando el vínculo local…";
         new Thread(() -> {
             boolean ok = false;
-            try { ok = activate(app); }
-            catch (RuntimeException ignored) {}
+            try {
+                ok = activate(app, port);
+                if (!ok) progress = "Revisa la depuración inalámbrica, el puerto de conexión y el vínculo de este teléfono.";
+            } catch (TimeoutException e) {
+                progress = "El teléfono aceptó la conexión, pero el módulo no confirmó el inicio. Pulsa Activar para reintentar.";
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                progress = "Se interrumpió la activación. Vuelve a intentarlo.";
+            } catch (RuntimeException e) {
+                progress = "No se pudo iniciar el módulo. Vuelve a intentarlo.";
+            }
             finally {
+                if (ok) progress = "";
                 running.set(false);
-                progress = ok ? "" : progress;
-                if (done != null) done.accept(ok);
+                done.accept(ok);
             }
         }, "AutoActivation").start();
     }
 
-    private static boolean activate(Context app) {
+    private static boolean activate(Context app, int port) throws TimeoutException, InterruptedException {
+        if (port != 0) return tryPort(app, port);
         int saved = prefs(app).getInt("port", 0);
-        progress = "Comprobando el vínculo local…";
         if (saved != 0 && LocalActivation.probe(saved) && tryPort(app, saved)) return true;
         progress = "Buscando la depuración inalámbrica…";
-        for (int port : LocalActivation.scanLocal()) {
-            if (port != saved && tryPort(app, port)) return true;
+        for (int candidate : LocalActivation.scanLocal()) {
+            if (candidate != saved && tryPort(app, candidate)) return true;
         }
-        progress = "Comprueba la depuración inalámbrica en Ajustes y el vínculo de este teléfono.";
         return false;
     }
 
-    private static boolean tryPort(Context app, int port) {
+    private static boolean tryPort(Context app, int port) throws TimeoutException, InterruptedException {
+        progress = "Esperando la confirmación del módulo…";
         try {
-            LocalActivation.activate(app, port);
+            LocalActivation.activate(app, port, CallAccess::ready);
+        } catch (TimeoutException | InterruptedException e) {
+            throw e;
         } catch (Exception e) {
             return false;
         }
-        for (int i = 0; i < 40 && !CallAccess.ready(); i++) SystemClock.sleep(120);
-        if (!CallAccess.ready()) return false;
+        if (!CallAccess.ready()) throw new TimeoutException();
         prefs(app).edit().putInt("port", port).apply();
         return true;
     }
