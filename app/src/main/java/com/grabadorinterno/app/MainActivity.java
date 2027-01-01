@@ -574,7 +574,7 @@ public final class MainActivity extends ProtectedActivity {
     private void chooseTransfer() {
         if (!unlocked() || transferring || RecordingService.status.phase() != RecordingService.Phase.IDLE) return;
         new AlertDialog.Builder(this).setTitle("Copia y restauración")
-                .setMessage("Exportar copia todos los audios privados a la carpeta que elijas. Los archivos M4A quedan fuera del bloqueo de la app. Elige una carpeta privada y revisa las copias antes de desinstalar. Restaurar añade los archivos elegidos sin reemplazar originales.")
+                .setMessage("Exportar copia todos los audios privados a la carpeta que elijas. Los archivos M4A quedan fuera del bloqueo de la app. Elige una carpeta privada y revisa las copias antes de desinstalar. Restaurar omite las copias idénticas. Deja libre el tamaño de los archivos más 1 MiB. Conserva los originales.")
                 .setPositiveButton("Exportar todo", (d, w) -> {
                     if (unlocked()) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), EXPORT_AUDIO);
                 })
@@ -597,10 +597,17 @@ public final class MainActivity extends ProtectedActivity {
                 List<RecordingFiles.Entry> entries = new ArrayList<>();
                 if (exporting) PrivateAudio.append(app, entries);
                 int total = exporting ? entries.size() : selectedFiles.size();
-                int count = exporting ? AudioTransfer.export(app, selectedFiles.get(0), entries)
-                        : AudioTransfer.restore(app, selectedFiles);
-                summary = (exporting ? "Copias verificadas: " : "Audios restaurados: ") + count + " de " + total
-                        + (count == total ? "." : ". Conserva los originales. Revisa el espacio y el formato M4A.");
+                if (exporting) {
+                    int count = AudioTransfer.export(app, selectedFiles.get(0), entries);
+                    summary = "Copias verificadas: " + count + " de " + total
+                            + (count == total ? "." : ". Conserva los originales y revisa el espacio.");
+                } else {
+                    var result = AudioTransfer.restoreReport(app, selectedFiles);
+                    summary = "Audios restaurados: " + result.imported() + " de " + total
+                            + ". Ya presentes: " + result.duplicates() + ". Sin espacio: " + result.lowSpace() + "."
+                            + (result.imported() + result.duplicates() == total ? ""
+                               : " Conserva los originales. Revisa el formato M4A y deja libre el tamaño de la copia más 1 MiB.");
+                }
             } catch (RuntimeException error) {
                 summary = "No se completó la operación. Conserva los archivos originales.";
             }
