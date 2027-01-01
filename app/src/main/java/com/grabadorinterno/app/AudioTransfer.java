@@ -77,17 +77,48 @@ final class AudioTransfer {
         return name.substring(0, Math.min(90, name.length())) + ".m4a";
     }
 
+    record RestoreResult(int imported, int duplicates, int lowSpace) {}
+
     static int restore(Context c, List<Uri> selected) {
+        return restoreReport(c, selected).imported();
+    }
+
+    static boolean duplicate(File root, File incoming, byte[] digest) throws IOException {
+        File[] files = root.listFiles(f -> f.isFile() && f.getName().endsWith(".m4a")
+                && !f.equals(incoming) && f.length() == incoming.length());
+        if (files == null) throw new IOException("Biblioteca no disponible.");
+        for (File file : files) {
+            try (var check = new java.io.FileInputStream(file)) {
+                if (MessageDigest.isEqual(digest, transfer(check, null))) return true;
+            }
+        }
+        return false;
+    }
+
+    static synchronized RestoreResult restoreReport(Context c, List<Uri> selected) {
         var resolver = c.getContentResolver();
-        int count = 0;
+        int count = 0, duplicates = 0, lowSpace = 0;
+        File directory = PrivateAudio.directory(c);
         for (Uri source : selected) {
             if (!"content".equals(source.getScheme()) || PrivateAudio.owns(source)) continue;
             Uri dest = null;
             boolean complete = false;
             try {
                 String title = null;
-                try (Cursor cur = resolver.query(source, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                    if (cur != null && cur.moveToFirst()) title = cur.getString(0);
+                long bytes = -1;
+                try (Cursor cur = resolver.query(source,
+                        new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                    if (cur != null && cur.moveToFirst()) {
+                        int name = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        int size = cur.getColumnIndex(OpenableColumns.SIZE);
+                        if (name >= 0) title = cur.getString(name);
+                        if (size >= 0 && !cur.isNull(size)) bytes = cur.getLong(size);
+                    }
+                }
+                long free = directory.getUsableSpace();
+                if (!CaptureStore.fits(free, bytes)) {
+                    lowSpace++;
+                    continue;
                 }
                 dest = PrivateAudio.create(c, safeName(title));
                 byte[] digest;
@@ -100,6 +131,10 @@ final class AudioTransfer {
                 try (var check = new java.io.FileInputStream(temp)) {
                     if (!MessageDigest.isEqual(digest, transfer(check, null))) throw new IOException("Copia incompleta.");
                 }
+                if (duplicate(directory, temp, digest)) {
+                    duplicates++;
+                    continue;
+                }
                 RecordingFiles.publish(resolver, dest);
                 complete = true;
                 count++;
@@ -111,6 +146,6 @@ final class AudioTransfer {
                 }
             }
         }
-        return count;
+        return new RestoreResult(count, duplicates, lowSpace);
     }
 }
