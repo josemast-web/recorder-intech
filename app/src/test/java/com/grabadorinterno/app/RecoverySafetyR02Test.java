@@ -12,6 +12,7 @@ public final class RecoverySafetyR02Test {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
 
     @Test public void checksRequiredSpaceBeforeCombining() {
+        assertFalse(CaptureStore.fits(0, 1));
         assertFalse(CaptureStore.fits(1048576, 1));
         assertTrue(CaptureStore.fits(1048577, 1));
         assertFalse(CaptureStore.fits(3000000, 2100000));
