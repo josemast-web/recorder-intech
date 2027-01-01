@@ -110,7 +110,7 @@ final class CaptureStore implements AutoCloseable {
     }
 
     static boolean fits(long available, long size) {
-        return available <= 0 || size <= 0 || size <= available - 1024L * 1024;
+        return available > 0 && (size <= 0 || size <= available - 1024L * 1024);
     }
 
     private static void assemble(File dir, File part, boolean recovering) throws IOException {
