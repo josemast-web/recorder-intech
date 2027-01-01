@@ -109,15 +109,30 @@ final class CaptureStore implements AutoCloseable {
         return files;
     }
 
+    static boolean fits(long available, long size) {
+        return available <= 0 || size <= 0 || size <= available - 1024L * 1024;
+    }
+
     private static void assemble(File dir, File part, boolean recovering) throws IOException {
         if (playable(part)) return; // El renombrado final pudo fallar tras cerrar un archivo válido.
         File[] all = segments(dir);
-        File[] valid = Arrays.stream(all).filter(CaptureStore::playable).toArray(File[]::new);
+        File[] valid = Arrays.stream(all).filter(file -> {
+            boolean readable = playable(file);
+            if (recovering) Log.i(TAG, "segment=" + file.getName()
+                    + (readable ? " result=readable" : " result=incomplete"));
+            return readable;
+        }).toArray(File[]::new);
         if (valid.length == 0 || (!recovering && valid.length != all.length))
             throw new IOException("Faltan tramos de audio válidos.");
         if (valid.length == 1) {
             move(valid[0], part);
             return;
+        }
+        long required = Arrays.stream(valid).mapToLong(File::length).sum() + 1024L * 1024;
+        long free = dir.getUsableSpace();
+        if (!fits(free, required - 1024L * 1024)) {
+            Log.w(TAG, "result=pending required_bytes=" + required + " available_bytes=" + free);
+            throw new IOException("Espacio insuficiente para unir los tramos.");
         }
         File temp = new File(dir, "joined.tmp");
         try {
@@ -212,6 +227,7 @@ final class CaptureStore implements AutoCloseable {
             }
             if (!path.isFile() || file.exists()) continue;
             try {
+                File[] inputs = segments(chunks(file));
                 if (!playable(path)) assemble(chunks(file), path, true);
                 if (!playable(path)) throw new IOException("Sin audio válido");
                 var prefs = context.getSharedPreferences("clips", 0);
@@ -219,6 +235,7 @@ final class CaptureStore implements AutoCloseable {
                 if (!title.startsWith("Recuperada · "))
                     prefs.edit().putString(file.getName(), "Recuperada · " + title).apply();
                 publish(context, PrivateAudio.uri(file));
+                Log.i(TAG, "recovery=published inputs=" + inputs.length);
                 count++;
             } catch (IOException | RuntimeException failure) {
                 waiting++;
